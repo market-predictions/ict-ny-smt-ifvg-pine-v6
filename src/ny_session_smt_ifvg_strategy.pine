@@ -1,4 +1,11 @@
 //@version=6
+// CHANGELOG / ROADMAP
+// v0.1.1 - 2026-12-19
+// Changed: preserve pending entry state and submit protective brackets with entry.
+// Reason: prevent flat-state cleanup from deleting pending order parameters.
+// Known limits: fill-relative R, partial exit lifecycle, costs and sizing require validation.
+// Next: runtime verification and independent execution model.
+
 strategy(
      title               = "NY Open ICT: HTF Bias + SMT + IFVG Retrace (Pine v6)",
      shorttitle          = "NY SMT + IFVG [v6]",
@@ -283,8 +290,13 @@ if longSignal
 
     float posUnits = (strategy.equity * leverageMult) / close
     strategy.entry("Long", strategy.long, qty=posUnits, comment="NY Bull IFVG+SMT")
+    if useWinRateOpt
+        strategy.exit("Long TP1", from_entry="Long", qty_percent=tp1QtyPct, limit=activeTp1, stop=activeSl)
+        strategy.exit("Long TP2", from_entry="Long", limit=activeTp2, stop=activeSl)
+    else
+        strategy.exit("Long Exit", from_entry="Long", limit=activeTp2, stop=activeSl)
 
-if shortSignal
+if shortSignal and not longSignal
     float rawSl = math.max(bearIfvgTop, recentSwingHigh5) + atr * slBufferAtr
     float risk  = math.max(rawSl - close, atr * 0.5)
     float slLvl = close + risk
@@ -304,6 +316,11 @@ if shortSignal
 
     float posUnits = (strategy.equity * leverageMult) / close
     strategy.entry("Short", strategy.short, qty=posUnits, comment="NY Bear IFVG+SMT")
+    if useWinRateOpt
+        strategy.exit("Short TP1", from_entry="Short", qty_percent=tp1QtyPct, limit=activeTp1, stop=activeSl)
+        strategy.exit("Short TP2", from_entry="Short", limit=activeTp2, stop=activeSl)
+    else
+        strategy.exit("Short Exit", from_entry="Short", limit=activeTp2, stop=activeSl)
 
 // Manage Partial Exits & Breakeven Stop Automation
 if strategy.position_size > 0
@@ -332,7 +349,7 @@ if strategy.position_size < 0
 if flattenEod and not inFullSession and strategy.position_size != 0
     strategy.close_all(comment="Session Close")
 
-if strategy.position_size == 0
+if strategy.position_size == 0 and not longSignal and not shortSignal
     activeEntry := na
     activeRisk  := na
     activeSl    := na
